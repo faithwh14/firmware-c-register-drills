@@ -71,7 +71,7 @@ DRV_STATUS GetField(uint32_t* reg, int lo, int hi, uint32_t* out) {
 // 4: Alignments
 /////////////////////////////////
 uint8_t IsPowOf2(uint32_t reg) {
-    return reg & (reg - 1);
+    return (uint8_t)(reg != 0) && (reg & (reg - 1) == 0);
 }
 
 DRV_STATUS AlignUp(uint32_t reg, int n, uint32_t* align) {
@@ -90,7 +90,7 @@ uint8_t IsAligned(uint32_t reg, uint32_t align) {
     // DRV_Status status;
     
     // if (status = AlignDown(reg, ))
-    return reg & align;
+    return (uint8_t)((reg & (align - 1) == 0);
 }
 
 /////////////////////////////////
@@ -104,10 +104,11 @@ uint16_t FakeHWTick = 0;
 typedef struct _Hdr {
     uint32_t    Ctrl;       // 0x00
     uint32_t    Status;     // 0x04
-    uint32_t    Testing;    // 0x08
-    uint16_t    Data;       // 0x0C
-    uint8_t     Rsrv[4];    // 0x0E
-} Hdr;
+    uint32_t    Data;       // 0x08
+    uint16_t    Count;      // 0x0C
+    uint16_t    Reserved;   // 0x0E
+    uint32_t    IntMask;    // 0x10
+} DEV_REGS;                 // 0x14
 
 uint32_t MmioRead32(uintptr_t reg) {
     return *(volatile uint32_t*)reg;
@@ -117,17 +118,22 @@ void MmioWrite32(uintptr_t reg, uint32_t value) {
     *(volatile uint32_t*)reg = value;
 }
 
+uint16_t MmioRead16(uintptr_t reg) {
+    return *(volatile uint16_t*)reg;
+}
+
 /////////////////////////////////
 // 7: Union View
 /////////////////////////////////
 typedef union _Union_View {
     uint32_t data;
     struct Hdr {
-        uint32_t a: 1;
-        uint32_t b: 3;
-        uint32_t c: 4;
+        uint32_t Enable: 1;
+        uint32_t Mode: 3;
+        uint32_t : 4;
+        uint32_t d: 24;
     } Hdr;
-} Union_view;
+} CTRL_REG;
 
 /////////////////////////////////
 // 8: Swap & Little Endian
@@ -480,4 +486,3 @@ int main(void) {
     
     return 0;
 }
-
