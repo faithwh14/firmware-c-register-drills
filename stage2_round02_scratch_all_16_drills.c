@@ -1,3 +1,4 @@
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -138,33 +139,39 @@ typedef union _Union_View {
 /////////////////////////////////
 // 8: Swap & Little Endian
 /////////////////////////////////
-uint16_t Swap16(uint8_t* reg) {
+uint16_t Swap16(uint16_t reg) {
+    return (uint16_t)(reg << 8 | reg >> 8);
+}
+
+uint32_t Swap32(uint32_t reg) {
+    return (uint32_t)(reg << 24 | (reg >> 24)
+            | ((reg << 8) & (0x00FF0000))
+            | (reg >> 8) & (0x0000FF00));
+}
+
+uint64_t Swap64(uint64_t reg) {
+    return ((uint64_t)Swap32((uint32_t)reg) << 32) | Swap32((uint32_t)(reg >> 32));
+}
+
+uint16_t ReadLe16(uint8_t* reg) {
     return (uint16_t)reg[1] << 8 | reg[0];
 }
 
-uint32_t Swap32(uint8_t* reg) {
+uint32_t ReadLe32(uint8_t* reg) {
     return ((uint32_t)reg[3] << 24 | (uint32_t)reg[2] << 16
             | (uint32_t)reg[1] << 8 | reg[0]);
 }
 
-uint64_t Swap64(uint8_t* reg) {
-    return (uint64_t)(Swap32(reg) << 32) | Swap32(&reg[4]);
+uint64_t ReadLe64(uint8_t* reg) {
+    return ReadLe32(reg) | ((uint64_t)ReadLe32(&reg[4]) << 32);
 }
 
-uint8_t IsLittleEndian(uint8_t* reg) {
-    uint16_t* test;
-    memcpy(test, reg, 2);
+bool IsLittleEndian(uint8_t* reg) {
+    uint16_t test = 0x1234;
     
-    return ((uint8_t)test[0] == reg[0]);
-}
-
-DRV_STATUS LittleEndian32(uint8_t* reg, uint32_t* out) {
-    if (out == NULL) {
-        return STATUS_INVALID_PARAMETERS;
-    }
-    *out = Swap32(reg);
+    memcpy(reg, &test, 1);
     
-    return STATUS_OK;
+    return (*reg == 0x34);
 }
 
 DRV_STATUS BigEndian32(uint8_t* reg, uint32_t* out) {
@@ -183,13 +190,19 @@ DRV_STATUS BigEndian32(uint8_t* reg, uint32_t* out) {
 #define BUS_MAX         255u
 #define DEVICE_MAX      31u
 #define FUNCTION_MAX    7u
-#define REG_MAX         BIT(13) - 1
+#define REG_MAX         BIT(12) - 1
 
 uint64_t GetEcam(
     uint8_t bus, uint8_t device, uint8_t function, uint16_t reg
 ) {
-    return (uint64_t)((reg & REG_MAX) | (function & FUNCTION_MAX) << 12
-            | (device & DEVICE_MAX) << 15 | (bus & BUS_MAX) << 20);
+    if (bus > BUS_MAX || device > DEVICE_MAX
+        || function > FUNCTION_MAX || reg > REG_MAX)
+    {
+        printf("Invalid parameters\n");
+        return 0x0;
+    }
+
+    return (uint64_t)(reg | function << 12 | device << 15 | bus << 20);
 }
 
 uint32_t GetLegacy(uint8_t bus, uint8_t device, uint8_t function, uint16_t reg) {
@@ -200,7 +213,19 @@ uint32_t GetLegacy(uint8_t bus, uint8_t device, uint8_t function, uint16_t reg) 
 /////////////////////////////////
 // 10: Checksum
 /////////////////////////////////
+uint8_t CalculateSum8(const uint8_t* buf, size_t len) {
+    uint8_t total = 0;
+    
+    for (size_t it = 0; it < len; it++) {
+        total += buf[it];    
+    }
+    
+    return total;
+}
 
+uint8_t CalculateCheckSum8(const uint8_t* buf, size_t len) {
+    return (uint8_t)(0 - CalculateSum8(buf, len));
+}
 
 /////////////////////////////////
 // 11: Pointer Arithmetrics 
@@ -472,6 +497,47 @@ DRV_STATUS GetPrivateData(Protocol* p, uint32_t signature, My_Private_Data* priv
 
     return STATUS_OK;
 }
+
+
+/////////////////////////////////
+// 16: Protocols 1
+/////////////////////////////////
+typedef void (SetFn*)(uint8_t* base, uint8_t value);
+typedef uint8_t (GetFn*)(uint8_t* base);
+
+typedef struct _MY_Protocol {
+    uint32_t data;
+    SetFn SetExample;
+    GetFn GetExample;
+} MY_Protocol;
+
+uint32_t Signature = {'A', 'B', 'C', 'D'};
+
+typedef struct _My_Private_Data {
+    uint32_t Signature;
+    uint32_t Status;
+    MY_Protocol Protocol;
+} My_Private_Data;
+
+void SetExample(uint8_t* base, uint8_t value) {
+    base[0] = value;
+}
+
+uint8_t GetExample(uint8_t* base) {
+    return base[0];
+}
+
+// Not sure about this
+DRV_STATUS GetPrivateData(MY_Protocol* p, uint32_t signature, My_Private_Data* private) {
+    if (p == NULL) {
+        return STATUS_INVALID_PARAMETERS;
+    }
+    
+    private = CR(p, My_Private_Data, Protocol, signature);
+
+    return STATUS_OK;
+}
+
 
 /////////////////////////////////
 ///////////// TEST //////////////
