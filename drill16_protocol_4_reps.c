@@ -364,5 +364,160 @@ EFI_STATUS NicSelfTest(IN MY_DIAG_PROTOCOL* This, OUT UINT8* Result) {
     return EFI_SUCCESS;
 }
 
+/* ============================================================
+ * [18] INSTANCES                                   -> GLOBALS
+ *   NIC0 : Signature NIC_SIG, MacLow 0x11223344, Flags 0x00
+ *   NIC1 : Signature NIC_SIG, MacLow 0xAABBCCDD, Flags bit7 set
+ *   BAD  : Signature NOT NIC_SIG, MacLow 0xDEADBEEF, Flags 0x00
+ *   Link  : zero for now, InsertTail fills it later (in main)
+ *   Proto : { NicGetMacLow }      Diag : { NicSelfTest }
+ *   BAD never goes in the list: it only exists to make CR give NULL
+ * ============================================================ */
+#define BIT(n)      (1u << (n))
+
+LIST_ENTRY Link;
+// InitListHead(&Link);
+// InsertTail();
+
+MY_NIC_PROTOCOL Proto = {NicGetMacLow};
+MY_DIAG_PROTOCOL Diag = {NicSelfTest};
+
+MY_PRIVATE_DATA NIC0 = {SIGNATURE_32(NIC_SIG), 0x11223344, 0x00, Link, Proto, Diag};
+MY_PRIVATE_DATA NIC1 = {SIGNATURE_32(NIC_SIG), 0xAABBCCDD, (0x00 | BIT(7)), Link, Proto, Diag};
+MY_PRIVATE_DATA BAD = {SIGNATURE_32(0), 0xDEADBEEF, 0x00, {0}, {0}, {0}};
+
+/* ============================================================
+ * [19] LIST HEAD
+ *   GLOBAL   : LIST_ENTRY gNicList;   (the head, not inside a private)
+ *   IN main(): InitListHead(&gNicList)            <- first line of main
+ *              InsertTail(&gNicList, &NIC0.Link)
+ *              InsertTail(&gNicList, &NIC1.Link)
+ *   result   : head -> NIC0.Link -> NIC1.Link -> head  (circular)
+ * ============================================================ */
+LIST_ENTRY gNicList;
+ 
+
+/* ============================================================
+ * [20] WALK                                        -> FUNCTION
+ *   UINTN WalkList(VOID)          returns Count, called from main
+ *   (a for loop can't sit outside a function in C)
+ *
+ *   locals at the top : LIST_ENTRY *Link, EFI_STATUS Status,
+ *                       MY_PRIVATE_DATA *Private, MacLow, Result, Count
+ *   for  start : Link = gNicList.ForwardList
+ *        stop  : Link == &gNicList        (address of the head)
+ *        step  : Link = Link->ForwardList
+ *   each node  : NicFromLink(Link, ...)  -> EFI_ERROR? continue
+ *                GetMacLow via Private->Proto -> EFI_ERROR? continue
+ *                SelfTest  via Private->Diag  -> EFI_ERROR? continue
+ *                print "Node %d  MacLow=0x%08X  SelfTest=0x%02X"
+ *                Count++
+ *   return Count
+ * ============================================================ */
+UINTN WalkList(VOID) {
+    UINTN Count = 0;
+    // while (gNicList.ForwardList != &gNicList) {
+    for (LIST_ENTRY* Link = gNicList.ForwardList; Link != gNicList; Link = Link->ForwardList)
+        EFI_STATUS          Status;
+        MY_PRIVATE_DATA*    Private;
+        UINT32              MacLow;
+        UINT8               Result;
+        
+        Status = NicFromLink(gNicList.ForwardList, &Private);
+        if (Status != EFI_SUCCESS) {
+            // Something is wrong to get the link (BAD)
+            break;
+        }
+        
+        Status = Private->Proto.GetMacLow(&Private->Proto, &MacLow);
+        Status = Private->Diag.SelfTest(&Private->Diag, &Result);
+        
+        printf("Node %d MacLow=0x%08X SelfTest=0x%02X\n", Count, MacLow, Result);
+        
+        Count++;
+        // gNicList = gNicList.ForwardList;
+    }
+    
+    return Count;
+}
+
+/* ============================================================
+ * [21] CROSS-PROTOCOL HOP  (Diag pointer -> NIC protocol)
+ *   FUNCTION (above main):
+ *     MY_NIC_PROTOCOL *DiagToNic(IN MY_DIAG_PROTOCOL *Diag)
+ *       Diag -> NicFromDiag -> Private -> return &Private->Proto
+ *       fail -> return NULL
+ *
+ *   IN main() (after the walk):
+ *     1. D1  = &NIC1.Diag          <- only place NIC1 is named
+ *     2. Nic = DiagToNic(D1)       -> NULL? print error
+ *     3. Status = Nic->GetMacLow(Nic, &x) -> EFI_ERROR? print error
+ *     4. print x
+ * ============================================================ */
+ MY_NIC_PROTOCOL* DiagToNic(IN MY_DIAG_PROTOCOL* Diag) {
+    //  MY_PRIVATE_DATA* Private = CR(Diag, MY_PRIVATE_DATA, Diag, NIC_SIG);
+    EFI_STATUS Status;
+    MY_PRIVATE_DATA* Private;
+    
+    Status = NicFromDiag(Diag, &Private);
+    if (EFI_ERROR(Status)) {
+        return NULL;
+    }
+    
+    return &Private->Proto;
+ }
+
+/* ============================================================
+ * [22] main()  — steps in order
+ *   1. InitListHead + 2x InsertTail                 ([19])
+ *   2. Count = WalkList()                           ([20])
+ *   3. hop D1 -> Nic -> GetMacLow                   ([21])
+ *   4. CHECKs below — write each ? on paper BEFORE you run
+ *   5. return 0
+ *
+ *   CHECK("[1] NIC_SIG value",          ?, NIC_SIG)
+ *        'N'=0x4E 'I'=0x49 'C'=0x43 'P'=0x50, A -> bits 7:0 ... D -> 31:24
+ *   CHECK("[2] list Count",             ?, Count)
+ *   CHECK("[3] hop D1 -> MacLow",       ?, x)
+ *   CHECK("[4] D1 SelfTest Result",     ?, Result)   D1->SelfTest(D1, ...)
+ *   CHECK("[5] BAD GetMacLow status",   ?, Status)   via &BAD.Proto
+ *   CHECK("[6] GetMacLow(NULL) status", ?, Status)
+ *   CHECK("[7] offsetof Link",          ?, offsetof(MY_PRIVATE_DATA, Link))
+ *   CHECK("[8] offsetof Proto",         ?, offsetof(MY_PRIVATE_DATA, Proto))
+ *   CHECK("[9] offsetof Diag",          ?, offsetof(MY_PRIVATE_DATA, Diag))
+ * ============================================================ */
+int main(void) {
+    InitListHead(&gNicList);
+    InsertTail(&gNicList, &NIC0.Link);
+    InsertTail(&gNicList, &NIC1.Link);
+    
+    UINTN Count = WalkList();
+    
+    MY_DIAG_PROTOCOL* D1 = &NIC1.Diag;
+    UINT32 MacLow;
+    
+    MY_NIC_PROTOCOL* Proto = DiaToNic(D1);
+    EFI_STATUS  MC_Status = Proto->GetMacLow(Proto, &MacLow);
+    
+    UINT8 Result;
+    Status RS_Status = D1->SelfTest(D1, &Result);
+    
+    CHECK("[1] NIC_SIG value", {0x4E, 0x49, 0x43, 0x50}, NIC_SIG);
+    CHECK("[2] list Count", 2, Count);
+    CHECK("[3] hop D1 -> MacLow", 0xAABBCCDD, MacLow);
+    CHECK("[4] D1 SelfTest Result", 0x01, Result);
+    CHECK("[5] BAD GetMacLow Status", EFI_SUCCESS, MC_Status);
+    CHECK("[6] GetMacLow(NULL) Status", EFI_STATUS, Proto->GetMacLow(NULL, NULL));
+    CHECK("[7] offsetof Link", 0x23, offsetof(MY_PRIVATE_DATA, Link));
+    CHECK("[8] offsetof Proto", 0x12, offsetof(MY_PRIVATE_DATA, Proto));
+    CHECK("[9] offsetof Diag", 0x80, offsetof(MY_PRIVATE_DATA, Diag));
+    
+    return 0;
+}
+/* ============================================================
+ * [23] ANSWER IN A COMMENT  (no code)
+ *   Q: why must CR's 4th parameter NOT be named Signature?
+ *      hint: expand ->Signature by hand when the parameter is Signature
+ * ============================================================ */
 
 # endif  // REP 3
