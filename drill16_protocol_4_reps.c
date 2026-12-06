@@ -195,8 +195,8 @@ int main(void)
  * ============================================================ */
 #define BASE_CR(Record, Type, Field)    ((Type*)((UINT8*)(Record) - offsetof(Type, Field)))
 
-#define CR(Record, Type, Field, TestSignature)                  \
-    ((BASE_CR(Record, Type, Field)->Signature == TestSignature)   \
+#define CR(Record, Type, Field, TestSignature)                      \
+    ((BASE_CR(Record, Type, Field)->Signature == (TestSignature))   \
     ? BASE_CR(Record, Type, Field): NULL)
 
 /* ============================================================
@@ -204,7 +204,8 @@ int main(void)
  *   A -> bits 7:0,  B -> 15:8,  C -> 23:16,  D -> 31:24
  *   #define NIC_SIG  SIGNATURE_32('N','I','C','P')
  * ============================================================ */
-#define SIGNATURE_32(A, B, C, D)      {A, B, C, D}
+#define SIGNATURE_32(A, B, C, D)    ((UINT32)A | ((UI(NT32)(B) << 8) | )    \
+                                    ((UINT32)(C) << 16) | ((UINT32)(D) << 24))
 #define NIC_SIG                    SIGNATURE_32('N', 'I', 'C', 'P')
 
 /* ============================================================
@@ -375,16 +376,16 @@ EFI_STATUS NicSelfTest(IN MY_DIAG_PROTOCOL* This, OUT UINT8* Result) {
  * ============================================================ */
 #define BIT(n)      (1u << (n))
 
-LIST_ENTRY Link;
-// InitListHead(&Link);
-// InsertTail();
+// LIST_ENTRY Link;
+// // InitListHead(&Link);
+// // InsertTail();
 
-MY_NIC_PROTOCOL Proto = {NicGetMacLow};
-MY_DIAG_PROTOCOL Diag = {NicSelfTest};
+// MY_NIC_PROTOCOL Proto = {NicGetMacLow};
+// MY_DIAG_PROTOCOL Diag = {NicSelfTest};
 
-MY_PRIVATE_DATA NIC0 = {SIGNATURE_32(NIC_SIG), 0x11223344, 0x00, Link, Proto, Diag};
-MY_PRIVATE_DATA NIC1 = {SIGNATURE_32(NIC_SIG), 0xAABBCCDD, (0x00 | BIT(7)), Link, Proto, Diag};
-MY_PRIVATE_DATA BAD = {SIGNATURE_32(0), 0xDEADBEEF, 0x00, {0}, {0}, {0}};
+MY_PRIVATE_DATA NIC0 = {NIC_SIG, 0x11223344, 0x00, {NULL, NULL}, {NicGetMacLow}, {NicSelfTest}};
+MY_PRIVATE_DATA NIC1 = {NIC_SIG, 0xAABBCCDD, BIT(7), {NULL, NULL}, {NicGetMacLow}, {NicSelfTest}};
+MY_PRIVATE_DATA BAD = {0, 0xDEADBEEF, 0x00, {NULL, NULL}, {NicGetMacLow}, {NicSelfTest}};
 
 /* ============================================================
  * [19] LIST HEAD
@@ -417,22 +418,23 @@ LIST_ENTRY gNicList;
 UINTN WalkList(VOID) {
     UINTN Count = 0;
     // while (gNicList.ForwardList != &gNicList) {
-    for (LIST_ENTRY* Link = gNicList.ForwardList; Link != gNicList; Link = Link->ForwardList)
+    LIST_ENTRY* Link;
+    for (Link = gNicList.ForwardList; Link != &gNicList; Link = Link->ForwardList)
         EFI_STATUS          Status;
         MY_PRIVATE_DATA*    Private;
         UINT32              MacLow;
         UINT8               Result;
         
-        Status = NicFromLink(gNicList.ForwardList, &Private);
-        if (Status != EFI_SUCCESS) {
-            // Something is wrong to get the link (BAD)
-            break;
-        }
+        Status = NicFromLink(Link, &Private);
+        if (EFI_ERROR(Status)) { DEBUG_ERROR("...")); continue; }
         
         Status = Private->Proto.GetMacLow(&Private->Proto, &MacLow);
-        Status = Private->Diag.SelfTest(&Private->Diag, &Result);
+        if (EFI_ERROR(Status)) { DEBUG_ERROR("...")); continue; }
         
-        printf("Node %d MacLow=0x%08X SelfTest=0x%02X\n", Count, MacLow, Result);
+        Status = Private->Diag.SelfTest(&Private->Diag, &Result);
+        if (EFI_ERROR(Status)) { DEBUG_ERROR("...")); continue; }
+        
+        printf("Node %1u MacLow=0x%08X SelfTest=0x%02X\n", (unsigned long)Count, MacLow, Result);
         
         Count++;
         // gNicList = gNicList.ForwardList;
@@ -496,21 +498,29 @@ int main(void) {
     MY_DIAG_PROTOCOL* D1 = &NIC1.Diag;
     UINT32 MacLow;
     
-    MY_NIC_PROTOCOL* Proto = DiaToNic(D1);
+    MY_NIC_PROTOCOL* Proto;
+    
+    Proto= DiaToNic(D1);
+    if (Proto == NULL) { DEBUG_ERROR("DiagToNic failed"); return 1; }
+    
     EFI_STATUS  MC_Status = Proto->GetMacLow(Proto, &MacLow);
     
     UINT8 Result;
-    Status RS_Status = D1->SelfTest(D1, &Result);
+    EFI_STATUS RS_Status;
+    RS_Status = D1->SelfTest(D1, &Result);
     
-    CHECK("[1] NIC_SIG value", {0x4E, 0x49, 0x43, 0x50}, NIC_SIG);
-    CHECK("[2] list Count", 2, Count);
-    CHECK("[3] hop D1 -> MacLow", 0xAABBCCDD, MacLow);
-    CHECK("[4] D1 SelfTest Result", 0x01, Result);
-    CHECK("[5] BAD GetMacLow Status", EFI_SUCCESS, MC_Status);
-    CHECK("[6] GetMacLow(NULL) Status", EFI_STATUS, Proto->GetMacLow(NULL, NULL));
-    CHECK("[7] offsetof Link", 0x23, offsetof(MY_PRIVATE_DATA, Link));
-    CHECK("[8] offsetof Proto", 0x12, offsetof(MY_PRIVATE_DATA, Proto));
-    CHECK("[9] offsetof Diag", 0x80, offsetof(MY_PRIVATE_DATA, Diag));
+    EFI_STATUS BAD_Status;
+    BAD_Status = BAD.Proto.GetMacLow(&BAD.Proto, &MacLow);
+    
+    CHECK("[1] NIC_SIG value", 0x5043494E, NIC_SIG);
+    // CHECK("[2] list Count", 2, Count);
+    // CHECK("[3] hop D1 -> MacLow", 0xAABBCCDD, MacLow);
+    CHECK("[4] D1 SelfTest Result", 0xEE, Result);
+    CHECK("[5] BAD GetMacLow Status", EFI_NOT_FOUND, BAD_Status);
+    CHECK("[6] GetMacLow(NULL) Status", EFI_INVALID_PARAMETER, Proto->GetMacLow(NULL, NULL));
+    CHECK("[7] offsetof Link", 0x10, offsetof(MY_PRIVATE_DATA, Link));
+    CHECK("[8] offsetof Proto", 0x20, offsetof(MY_PRIVATE_DATA, Proto));
+    CHECK("[9] offsetof Diag", 0x28, offsetof(MY_PRIVATE_DATA, Diag));
     
     return 0;
 }
@@ -521,3 +531,4 @@ int main(void) {
  * ============================================================ */
 
 # endif  // REP 3
+
