@@ -532,3 +532,223 @@ int main(void) {
 
 # endif  // REP 3
 
+
+/* ############################################################################
+ *  REP 5 — BINDING REP              (Install -> Locate -> Supported)
+ *  Spec comments only — you write every line.
+ *  Mini handle database in plain C, same shape as Boot Services.
+ * ##########################################################################*/
+#if REP == 5
+
+/* ============================================================
+ * [24] TYPES + EXTRA STATUS                        -> GLOBALS
+ *   #define, cast to EFI_STATUS:
+ *     EFI_UNSUPPORTED      3
+ *     EFI_ALREADY_STARTED  20
+ *   EFI_GUID   : UINT32 Data1, UINT16 Data2, UINT16 Data3, UINT8 Data4[8]
+ *   EFI_HANDLE : VOID *
+ *   CompareGuid(A, B) -> BOOLEAN       FUNCTION, memcmp of sizeof(EFI_GUID)
+ *   3 GUIDs (any values, all different):
+ *     gMyPciIoGuid, gMyNicGuid, gMyBindingGuid
+ * ============================================================ */
+
+typedef enum _EFI_STATUS {
+    EFI_UNSUPPORTED     : 3,
+    EFI_ALREADY_STARTED : 20
+} EFI_STATUS;
+
+typedef struct _EFI_GUID {
+    UINT32  Data1;
+    UINT16  Data2;      // 0x04
+    UINT16  Data3;      // 0x06
+    UINT8   Data4[8];   // 0x08
+}   EFI_GUID;           // 0x10
+
+typedef VOID* EFI_HANDLE;
+
+BOOLEAN CompareGuid(IN EFI_GUID* A, IN EFI_GUID* B) {
+
+    // UINT8 ret = Memcmp(A, B, sizeof(EFI_GUID));
+    // if (ret != 0) {
+    //     return FALSE;
+    // }
+    // return TRUE;
+    
+    return (memcmp(A, B, sizeof(EFI_GUID)) == 0);
+}
+
+EFI_GUID gMyPciIoGuid = {0xABCDABCD, 0xABCD, 0xABCD,
+    {0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB}
+};
+EFI_GUID gMyNicGuid = {0x12345678, 0x1234, 0x1234,
+    {0x12, 0x12, 0x12, 0x12, 0x12, 0x12, 0x12, 0x12}
+};
+EFI_GUID gMyBindingGuid = {0xABCD1234, 0xAB12, 0xAB12,
+    {0xA1, 0xA1, 0xA1, 0xA1, 0xA1, 0xA1, 0xA1, 0xA1}
+};
+
+/* ============================================================
+ * [25] HANDLE DATABASE                             -> GLOBALS
+ *   entry : { EFI_HANDLE Handle; EFI_GUID Guid; VOID *Interface; }
+ *   gDb[8], gDbCount
+ *   handle pool : UINT8 gHandlePool[4], gHandleCount
+ *                 new handle = &gHandlePool[gHandleCount++]
+ *                 (a handle is only a unique address)
+ * ============================================================ */
+typedef struct _HANDLE_DATABASE {
+    EFI_HANDLE  Handle;
+    EFI_GUID    Guid;
+    VOID*       Interface;
+} HANDLE_DATABASE;
+
+HANDLE_DATABASE gDb[8];
+UINTN gDbCount = 0;
+
+UINT8 gHandlePool[4];
+UINTN gHandleCount = 0;
+
+/* ============================================================
+ * [26] INSTALL                                     -> FUNCTION
+ *   EFI_STATUS Install(IN OUT EFI_HANDLE *Handle, IN EFI_GUID *Guid,
+ *                      IN VOID *Interface)
+ *   Handle or Guid NULL          -> EFI_INVALID_PARAMETER
+ *   *Handle == NULL              -> new handle, write it back
+ *   Guid already on *Handle      -> EFI_INVALID_PARAMETER
+ *   add entry to gDb             -> EFI_SUCCESS
+ * ============================================================ */
+Typedef EFI_STATUS (*EFI_INSTALL)(IN OUT EFI_Handle* Handle, IN EFI_GUID * Guid, IN VOID* Interface);
+
+EFI_STATUS
+Install(
+    IN OUT EFI_HANDLE*  Handle,
+    IN EFI_GUID*        Guid,
+    IN VOID*            Interface
+) {
+    UINTN it;
+    
+    if (Handle == NULL || Guid == NULL) {
+        return EFI_INVALID_PARAMETER;
+    }
+    
+    if (gDbCount >= sizeof(gDb) / sizeof(gDb[0])) {
+        return EFI_INVALID_PARAMETER;
+    }
+
+    if (*Handle == NULL) {
+        if (gHandleCount >= sizeof(gHandlePool) / sizeof(gHandlePool[0])) {
+            return EFI_INVALID_PARAMETER;
+        }
+        *Handle = &gHandlePool[gHandleCount++];
+    }
+
+    // gHandlePool[gHandleCount] = {};
+    
+    for (it = 0; it < gDbCount; i++) {
+        if ((gDb[it].Handle == *Handle) && CompareGuid(&gDb[it].Guid, Guid)) {
+            return EFI_INVALID_PARAMETER;
+        }
+    }
+    // gDb[gDbCount++] = {*Handle, *Guid, Interface};
+    
+    gDb[gDbCount].Handle = *Handle;
+    gDb[gDbCount].Guid = *Guid;
+    gDb[gDbCount].Interface = Interface;
+    gDbCount++;
+    
+    return EFI_SUCCESS;
+}
+
+/* ============================================================
+ * [27] LOCATE                                      -> 2 FUNCTIONS
+ *   EFI_STATUS HandleProtocol(IN EFI_HANDLE Handle, IN EFI_GUID *Guid,
+ *                             OUT VOID **Interface)
+ *     found on this Handle -> SUCCESS,   not there -> EFI_UNSUPPORTED
+ *   EFI_STATUS LocateProtocol(IN EFI_GUID *Guid, OUT VOID **Interface)
+ *     first match anywhere -> SUCCESS,   none      -> EFI_NOT_FOUND
+ * ============================================================ */
+ EFI_STATUS
+ HandleProtocol(
+    IN EFI_HANDLE   Handle,
+    IN EFI_GUID*    Guid,
+    OUT VOID**      Interface
+    )
+{
+    if (Guid == NULL) {
+        return EFI_INVALID_PARAMETER;
+    }
+    
+    INTN it;
+    
+    for (it = 0; it < gDbCount; it++) {
+        if (CompareGuid(&gDb[it].Guid, Guid) {
+            Interface = &gDb[it].Interface;
+            break;
+        }
+    } else {
+        return EFI_NOT_FOUND;
+    }
+    
+    return EFI_SUCCESS;
+}
+
+EFI_STATUS
+LocateProtocol(
+    IN EFI_GUID *   Guid,
+    OUT VOID**      Interface
+    )
+{
+    if (Guid == NULL) {
+        return EFI_INVALID_PARAMETER;
+    }
+
+    INTN it;
+    
+    for (it = 0; it < gDbCount; it++) {
+        if (CompareGuid(&gDb[it].Guid, Guid) {
+            Interface = &gDb[it].Interface;
+            break;
+        }
+    } else {
+        return EFI_NOT_FOUND;
+    }
+    
+    return EFI_SUCCESS;
+}
+
+/* ============================================================
+ * [28] SUPPORTED                                   -> GLOBALS + FUNCTION
+ *   MY_PCI_IO     : plain data struct { UINT16 VendorId; UINT8 ClassCode; }
+ *                   DEV0 = { 0x8086, 0x02 }   Intel NIC
+ *                   DEV1 = { 0x8086, 0x01 }   Intel storage
+ *   MY_BINDING_PROTOCOL : { Supported }    (one function pointer)
+ *   EFI_STATUS Supported(IN MY_BINDING_PROTOCOL *This,
+ *                        IN EFI_HANDLE Controller)
+ *     1. HandleProtocol(Controller, PciIo) fails    -> EFI_UNSUPPORTED
+ *     2. VendorId != 0x8086 or ClassCode != 0x02    -> EFI_UNSUPPORTED
+ *     3. HandleProtocol(Controller, Nic) succeeds   -> EFI_ALREADY_STARTED
+ *     4.                                            -> EFI_SUCCESS
+ *   Supported only READS — it never installs anything
+ * ============================================================ */
+
+/* ============================================================
+ * [29] main()  — steps in order
+ *   1. H0 = NULL, Install PciIo &DEV0      -> new handle
+ *   2. H1 = NULL, Install PciIo &DEV1      -> new handle
+ *   3. Img = NULL, Install Binding &gBinding -> new handle
+ *   4. LocateProtocol(Binding) -> Bd
+ *   5. Bd->Supported(Bd, H0), Bd->Supported(Bd, H1), print both
+ *   6. Install Nic on H0 (any non-NULL pointer)  <- pretend Start ran
+ *   7. CHECKs below — write each ? on paper BEFORE you run
+ *   8. return 0
+ *
+ *   CHECK("[1] Supported(H0)",                 ?, ...)   before step 6
+ *   CHECK("[2] Supported(H1)",                 ?, ...)
+ *   CHECK("[3] LocateProtocol(Nic) before 6",  ?, ...)
+ *   CHECK("[4] Install PciIo on H0 again",     ?, ...)
+ *   CHECK("[5] Supported(H0) after step 6",    ?, ...)
+ *   CHECK("[6] HandleProtocol(H1, Nic)",       ?, ...)
+ *
+ *   ORDER TO REMEMBER:  GUID -> Database -> Install -> Locate -> Supported
+ * ============================================================ */
+
+#endif /* REP == 5 */
