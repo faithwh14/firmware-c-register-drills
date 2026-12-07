@@ -673,22 +673,20 @@ Install(
     OUT VOID**      Interface
     )
 {
-    if (Guid == NULL) {
+    if (Handle == NULL || Guid == NULL || Interface == NULL) {
         return EFI_INVALID_PARAMETER;
     }
     
     INTN it;
     
     for (it = 0; it < gDbCount; it++) {
-        if (CompareGuid(&gDb[it].Guid, Guid) {
-            Interface = &gDb[it].Interface;
-            break;
+        // if (CompareGuid(&gDb[it].Guid, Guid) {
+        if (gDb[it].Handle == Handle && CompareGuid(&gDb[it].Guid, Guid)) {
+            *Interface = gDb[it].Interface;
+            return EFI_SUCCESS;
         }
-    } else {
-        return EFI_NOT_FOUND;
     }
-    
-    return EFI_SUCCESS;
+    return EFI_UNSUPPORTED;
 }
 
 EFI_STATUS
@@ -697,22 +695,20 @@ LocateProtocol(
     OUT VOID**      Interface
     )
 {
-    if (Guid == NULL) {
+    UINTN it;
+    
+        if (Guid == NULL || Interface == NULL) {
         return EFI_INVALID_PARAMETER;
     }
-
-    INTN it;
     
     for (it = 0; it < gDbCount; it++) {
-        if (CompareGuid(&gDb[it].Guid, Guid) {
-            Interface = &gDb[it].Interface;
-            break;
+        if (CompareGuid(&gDb[it].Guid, Guid)) {
+            *Interface = gDb[it].Interface;
+            return EFI_SUCCESS;
         }
-    } else {
-        return EFI_NOT_FOUND;
     }
     
-    return EFI_SUCCESS;
+    return EFI_NOT_FOUND;
 }
 
 /* ============================================================
