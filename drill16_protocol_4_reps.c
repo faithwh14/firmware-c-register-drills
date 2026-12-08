@@ -725,6 +725,56 @@ LocateProtocol(
  *     4.                                            -> EFI_SUCCESS
  *   Supported only READS — it never installs anything
  * ============================================================ */
+typedef struct _MY_PCI_IO {
+    UINT16  VendorId;
+    UINT8   ClassCode;
+} MY_PCI_IO;
+
+MY_PCI_IO DEV0 = { 0x8086, 0x02 };
+MY_PCI_IO DEV1 = { 0x8086, 0x01 };
+
+typedef struct _MY_BINDING_PROTOCOL MY_BINDING_PROTOCOL;
+
+typedef EFI_STATUS (*MY_SUPPORTED)(
+    IN MY_BINDING_PROTOCOL* This,
+    IN EFI_HANDLE           Controller
+);
+
+struct _MY_BINDING_PROTOCOL {
+    MY_SUPPORTED Supported;  
+};
+
+EFI_STATUS
+Supported(
+    IN MY_BINDING_PROTOCOL* This,
+    IN EFI_HANDLE           Controller
+    )
+{
+    EFI_STATUS  Status;
+    MY_PCI_IO*  PciIo;
+    VOID*       Nic;
+    
+    if (This == NULL) {
+        return EFI_INVALID_PARAMETER;
+    }
+    
+    Status = HandleProtocol(Controller, &gMyPciIoGuid, (VOID**)&PciIo);
+    if (EFI_ERROR(Status)) {
+        return EFI_UNSUPPORTED;
+    }
+    
+    if (PciIo->VendorId != 0x8086 || PciIo->ClassCode != 0x02) {
+        return EFI_UNSUPPORTED;
+    }
+    
+    Status = HandleProtocol(Controller, &gNicGuid, &Nic);
+    if (!EFI_ERROR(Status)) {
+        return EFI_ALREADY_STARTED;
+    }
+    
+    return EFI_SUCCESS;
+}
+
 
 /* ============================================================
  * [29] main()  — steps in order
