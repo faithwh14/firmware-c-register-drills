@@ -89,4 +89,18 @@ uint32_t Swap32(uint32_t value) {
 #endif
 }
 
+uint16_t ReadLe16(const uint8_t *reg) {
+    return (((uint16_t)reg[1]) << 8) | reg[0];
+}
+
+uint32_t ReadLe32(const uint8_t* reg) {
+#if 1
+    return (uint32_t)reg[0]
+        |  (uint32_t)reg[1] << 8
+        |  (uint32_t)reg[2] << 16
+        |  (uint32_t)reg[3] << 24;
+#else
+    return ((uint32_t)ReadLe16(&reg[2]) << 16) | ReadLe16(reg);
+#endif
+}
 
