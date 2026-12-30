@@ -104,3 +104,22 @@ uint32_t ReadLe32(const uint8_t* reg) {
 #endif
 }
 
+static void FakeDelayUs(uint32_t us) {
+    (void)us;
+}
+
+#define ReadyBit 5
+bool MmioPollBit32(uintptr_t address, uint32_t bit, uint32_t timeoutUs) {
+    for (uint32_t it = 0; it < timeoutUs; it++) {
+        uint32_t value = MmioRead(address);
+        if (TestBit32(value, bit)) {
+            return true;
+        }
+        FakeDelayUs(1);
+    }
+    return false;
+}
+
+
+
+
