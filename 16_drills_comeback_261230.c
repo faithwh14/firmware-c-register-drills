@@ -170,3 +170,66 @@ uint32_t Cf8Address(
         | (uint32_t)function << 8
         | (offset & 0xFC);
 }
+
+#define RING_SIZE 8
+#define RING_MASK ((RING_SIZE - 1u))
+
+typedef struct {
+    uint8_t     data[RING_SIZE];
+    uint32_t    head;
+    uint32_t    tail;
+} RING_BUFFER;
+
+void RingInit(RING_BUFFER* RingBuffer) {
+    RingBuffer->head = 0;
+    RingBuffer->tail = RingBuffer->head;
+}
+
+bool RingPut(RING_BUFFER *ring, uint8_t value) {
+    
+    if ((ring->head - ring->tail) == RING_SIZE) {
+        return false;
+    }
+    
+    ring->data[ring->head & RING_MASK] = value;
+    ring->head++;
+    return true;
+}
+
+bool RingGet(RING_BUFFER *ring, uint8_t *value) {
+    if (ring->head == ring->tail) {
+        return false;
+    }
+    
+    *value = ring->data[ring->tail & RING_MASK];
+    ring->tail++;
+    return true;
+}
+
+
+#define CR(Record, Target, Field)   \
+    (Target *)(uint8_t*)Record + offsetof(Target, Field)
+typedef struct _LIST_ENTRY LIST_ENTRY;
+
+struct _LIST_ENTRY {
+    LIST_ENTRY *ForwardList;
+    LIST_ENTRY *BackwardList;
+};
+
+LIST_ENTRY *InsertHeadList(LIST_ENTRY *ListHead, LIST_ENTRY *Entry) {
+    Entry->ForwardList = ListHead->ForwardList;
+    Entry->BackwardList = ListHead;
+    Entry->ForwardList->BackwardList = Entry;
+    ListHead->ForwardList = Entry;
+    
+    return ListHead;
+}
+
+LIST_ENTRY *InsertTailList(LIST_ENTRY *ListHead, LIST_ENTRY *Entry) {
+    Entry->ForwardList = ListHead;
+    Entry->BackwardList = ListHead->BackwardList;
+    Entry->BackwardList->ForwardList = Entry;
+    ListHead->BackwardList = Entry;
+    
+    return ListHead;
+}
