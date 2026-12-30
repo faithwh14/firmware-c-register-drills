@@ -36,3 +36,22 @@ uint32_t MmioSetBit32(uintptr_t address, uint32_t bit) {
     return value;
 }
 
+uint32_t GetMask32(uint8_t lo, uint8_t hi) {
+    uint8_t diff = (hi - lo) + 1;
+    
+    return (uint32_t)((BIT(diff) - 1) << lo);
+}
+
+uint32_t GetField32(uint32_t value, uint8_t lo, uint8_t hi) {
+    uint32_t mask = GetMask32(lo, hi);
+    
+    return (uint32_t)((value & mask) >> lo);
+}
+
+uint32_t SetField32(uint32_t value, uint8_t lo, uint8_t hi, uint32_t new) {
+    uint32_t mask = GetMask32(lo, hi);
+    
+    value = value & ~mask;
+    
+    return (value | ((new << lo) & mask));
+}
