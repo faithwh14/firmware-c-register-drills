@@ -55,3 +55,24 @@ uint32_t SetField32(uint32_t value, uint8_t lo, uint8_t hi, uint32_t new) {
     
     return (value | ((new << lo) & mask));
 }
+
+bool IsPowerOfTwo(uintptr_t value) {
+    return (value & (value - 1)) == 0;
+}
+
+bool IsAligned(uintptr_t first, uintptr_t second) {
+    return (first & (second - 1)) == 0;
+}
+
+uintptr_t AlignedUp(uintptr_t value, uintptr_t align) {
+    uintptr_t mask = align - 1;
+    value = value + mask;
+    
+    return value & ~mask;
+}
+
+uintptr_t AlignedDown(uintptr_t value, uintptr_t align) {
+    uintptr_t mask = align - 1;
+    
+    return value & ~mask;
+}
