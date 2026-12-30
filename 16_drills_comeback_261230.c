@@ -120,6 +120,53 @@ bool MmioPollBit32(uintptr_t address, uint32_t bit, uint32_t timeoutUs) {
     return false;
 }
 
+const void *AddBytes(void *address, size_t offset) {
+    return (const uint8_t *)address + offset;
+}
 
+uint32_t ReadAt32(const void *address, size_t offset) {
+    address = AddBytes(address, offset);
+    
+    return *(const uint32_t *)address;
+}
 
+size_t CountBetween(const uint32_t *start, const uint32_t *end) {
+    // size_t count = 0;
+    // size_t limit = 100;
+    
+    // while ((end != start) && count < limit) {
+    //     // AddBytes(start, 1);
+    //     start++;
+    //     count++;
+    // }
+    
+    // if (count < limit) {
+    //     return count;
+    // } else {
+    //     return 0;
+    // }
+    
+    return (size_t)(end - start);
+}
 
+uintptr_t EcamAddress(
+    uintptr_t base, uint8_t bus, uint8_t device,
+    uint8_t function, uint16_t offset
+    )
+{
+    return base + (uintptr_t)(bus << 20)
+    + (uintptr_t)(device << 15)
+    + (uintptr_t)(function << 12)
+    + (uintptr_t)(offset);
+}
+
+uint32_t Cf8Address(
+    uint8_t bus, uint8_t device, uint8_t function, uint8_t offset
+    )
+{
+    return BIT(31) 
+        | (uint32_t)bus << 16
+        | (uint32_t)device << 11
+        | (uint32_t)function << 8
+        | (offset & 0xFC);
+}
