@@ -76,3 +76,17 @@ uintptr_t AlignedDown(uintptr_t value, uintptr_t align) {
     
     return value & ~mask;
 }
+
+uint16_t Swap16(uint16_t value) {
+    return (uint16_t)(value >> 8 | value << 8);
+}
+
+uint32_t Swap32(uint32_t value) {
+#if 0
+    return (uint32_t)(value >> 24 | value << 24 | (value >> 8 & 0xFF00) | (value << 8 & 0xFF0000));
+#else
+    return ((uint32_t) Swap16(value) << 16) | Swap16(value >> 16);
+#endif
+}
+
+
