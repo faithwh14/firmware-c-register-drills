@@ -31,6 +31,11 @@ status_t safe_mul_u32(uint32_t a, uint32_t b, uint32_t *r)
         return ST_INVALID;
     }
     
+    if (a == 0 || b == 0) {
+        *r = a * b;
+        return ST_OK;
+    }
+    
     if ((UINT32_MAX / a) < b) {
         *r = UINT32_MAX;
         return ST_OVERFLOW;
@@ -45,18 +50,19 @@ status_t safe_mul_u32(uint32_t a, uint32_t b, uint32_t *r)
 status_t alloc_size(uint32_t count, uint32_t elem, uint32_t hdr, uint32_t *r)
 {
     status_t status;
+    uint32_t BufferSize = 0;
     
     if (r == NULL) {
         return ST_INVALID;
     }
 
-    uint32_t BufferSize = 0;
-    if ((status = safe_mul_u32(count, elem, &BufferSize)) == ST_OVERFLOW) {
+    if ((status = safe_mul_u32(count, elem, &BufferSize)) != ST_OK) {
         printf("st overflow for count * element\n");
+        *r = UINT32_MAX;
         return status;
     }
     
-    if ((status = safe_add_u32(BufferSize, hdr, r)) == ST_OVERFLOW) {
+    if ((status = safe_add_u32(BufferSize, hdr, r)) != ST_OK) {
         printf("st overflow for buffersize + header\n");
         return status;
     }
