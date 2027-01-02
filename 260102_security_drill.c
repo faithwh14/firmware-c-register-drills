@@ -91,33 +91,71 @@ status_t alloc_size(uint32_t count, uint32_t elem, uint32_t hdr, uint32_t *r)
  * Order: remaining -> header -> len sane -> match? -> advance
  * ===================================================================== */
 
+// status_t tlv_find(const uint8_t *buf, size_t size, uint8_t type,
+//                   const uint8_t **val, size_t *val_len)
+// {
+//     // uint8_t typeIdx = 0;
+//     size_t typeIdx = 0;
+//     uint16_t tLen = 0;
+//     uint8_t tVal = 0;
+//     size_t  tValLen = 0;
+    
+//     for (int it = 0; it < size; it++) {
+//         if (it == typeIdx) {
+//             tLen = buf[typeIdx + 1] | (buf[typeIdx + 2] << 8);
+//             // check type
+//             if (buf[typeIdx] == type) {
+//                 *val = buf + typeIdx + 3;
+//                 *val_len = tLen - 3;
+//                 return ST_OK;
+//             }
+//         }
+//         if (it == typeIdx + 1) {
+//             // typeIdx += buf[typeIdx + 1];
+//             typeIdx += tLen;
+//         }
+//     }
+//     *val = NULL;
+//     *val_len = 0;
+    
+//     return ST_NOT_FOUND;
+// }
+
+#define TLV_HEADER_SIZE  3
+
 status_t tlv_find(const uint8_t *buf, size_t size, uint8_t type,
                   const uint8_t **val, size_t *val_len)
 {
-    // uint8_t typeIdx = 0;
-    size_t typeIdx = 0;
-    uint16_t tLen = 0;
-    uint8_t tVal = 0;
-    size_t  tValLen = 0;
-    
-    for (int it = 0; it < size; it++) {
-        if (it == typeIdx) {
-            tLen = buf[typeIdx + 1] | (buf[typeIdx + 2] << 8);
-            // check type
-            if (buf[typeIdx] == type) {
-                *val = buf + typeIdx + 3;
-                *val_len = tLen - 3;
-                return ST_OK;
-            }
-        }
-        if (it == typeIdx + 1) {
-            // typeIdx += buf[typeIdx + 1];
-            typeIdx += tLen;
-        }
-    }
+    size_t off = 0;
+
     *val = NULL;
     *val_len = 0;
-    
+
+    while (off < size) {
+        size_t remaining = size - off;
+
+        if (remaining < TLV_HEADER_SIZE) {                    // A: no room for a header
+            return ST_INVALID;
+        }
+
+        size_t len = buf[off + 1] | (buf[off + 2] << 8);
+
+        if (len < TLV_HEADER_SIZE) {                    // B: len smaller than the header
+            return ST_INVALID;
+        }
+        if (len > remaining) {                    // C: record runs past the end
+            return ST_INVALID;
+        }
+
+        if (buf[off] == type) {
+            *val     = buf + off + TLV_HEADER_SIZE;
+            *val_len = len - TLV_HEADER_SIZE;
+            return ST_OK;
+        }
+
+        off += len;
+    }
+
     return ST_NOT_FOUND;
 }
 
